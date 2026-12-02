@@ -138,7 +138,14 @@
     .sched-cell.bg-success { background-color: #22c55e !important; }
     .sched-cell .sched-date { font-size: .64rem; font-weight: 600; color: #fff; text-align: center; line-height: 1.15; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .sched-cell .sched-room { font-size: .56rem; font-weight: 500; color: #fff; opacity: .85; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .sched-lunch { grid-column: 1 / -1; height: 13px; border-radius: 4px; background: #fed7aa; color: #9a3412; font-size: .55rem; font-weight: 700; letter-spacing: .04em; display: flex; align-items: center; justify-content: center; }
+    .sched-lunch { grid-column: 1 / -1; height: 20px; border-radius: 4px; background: #fed7aa; color: #9a3412; font-size: .55rem; font-weight: 700; letter-spacing: .04em; display: flex; align-items: center; justify-content: center; }
+    /* Super時限は専用の行を作らず、通常の時限のマスをはみ出させて表す。
+       Super4は昼休みへ食い込み、Super5は次の時限側へ伸びる。 */
+    .sched-cell.super-up { margin-top: -14px; position: relative; z-index: 2; }
+    .sched-cell.super-down { margin-bottom: -14px; position: relative; z-index: 2; }
+    .sched-cell .sched-time { font-size: .52rem; font-weight: 700; line-height: 1.1; white-space: nowrap; }
+    .sched-cell.on .sched-time, .sched-cell[class*="bg-"] .sched-time { color: #fff; opacity: .9; }
+    .sched-cell.off-term .sched-time { color: #94a3b8; }
   </style>
 </head>
 <body>
@@ -398,10 +405,6 @@
     <div v-if="currentTermCourses.length" class="card mb-3 p-3" style="border-radius:14px">
       <div class="d-flex justify-content-between align-items-center mb-2">
         <div class="section-label mb-0">{{ t('home.timetableTitle') }}</div>
-        <div class="btn-group btn-group-sm">
-          <button type="button" class="btn" :class="!gridShowSuper ? 'btn-primary' : 'btn-outline-secondary'" @click="setGridShowSuper(false)">{{ t('grid.normal') }}</button>
-          <button type="button" class="btn" :class="gridShowSuper ? 'btn-primary' : 'btn-outline-secondary'" @click="setGridShowSuper(true)">{{ t('grid.withSuper') }}</button>
-        </div>
       </div>
       <div class="d-flex justify-content-between align-items-center mb-2">
         <button type="button" class="btn btn-sm btn-outline-secondary" @click="homePrevWeek()">{{ t('grid.prevWeek') }}</button>
@@ -421,13 +424,16 @@
               <div v-if="homeCourseAt(d,p) && inTerm(weekCellDate(d, homeWeekStart), currentTerm, currentYear)" class="sched-cell"
                 :class="[sessionOpts.find(o => o.v === sessionStatusOf(homeCourseAt(d,p), weekCellDate(d, homeWeekStart))).cls.replace('btn-','bg-'),
                          sessionStatusOf(homeCourseAt(d,p), weekCellDate(d, homeWeekStart)) === 'late' ? 'text-dark' : 'text-white',
-                         (homeAttCourseId === homeCourseAt(d,p).id && homeAttDate === weekCellDate(d, homeWeekStart)) ? 'sel' : '']"
+                         (homeAttCourseId === homeCourseAt(d,p).id && homeAttDate === weekCellDate(d, homeWeekStart)) ? 'sel' : '',
+                         superCellClass(homeSuperAt(d,p))]"
                 :title="homeCourseAt(d,p).name + (cellRoom(homeCourseAt(d,p), d, p) ? '（' + cellRoom(homeCourseAt(d,p), d, p) + '）' : '')"
                 @click="selectHomeCell(homeCourseAt(d,p), weekCellDate(d, homeWeekStart))">
+                <div v-if="homeSuperAt(d,p)" class="sched-time">{{ superTimeNote(homeSuperAt(d,p)) }}</div>
                 <div class="sched-date">{{ courseDisplayName(homeCourseAt(d,p)) }}</div>
                 <div v-if="cellRoom(homeCourseAt(d,p), d, p)" class="sched-room">{{ cellRoom(homeCourseAt(d,p), d, p) }}</div>
               </div>
-              <div v-else-if="homeCourseAt(d,p)" class="sched-cell off-term" :title="t('grid.noClassDay')">
+              <div v-else-if="homeCourseAt(d,p)" class="sched-cell off-term" :class="superCellClass(homeSuperAt(d,p))" :title="t('grid.noClassDay')">
+                <div v-if="homeSuperAt(d,p)" class="sched-time">{{ superTimeNote(homeSuperAt(d,p)) }}</div>
                 <div class="sched-date">{{ courseDisplayName(homeCourseAt(d,p)) }}</div>
               </div>
               <div v-else class="sched-cell empty"></div>
@@ -934,13 +940,7 @@
           </div>
         </div>
         <div class="col-12">
-          <div class="d-flex justify-content-between align-items-center">
-            <label class="form-label mb-0">{{ t('cf.scheduleLabel') }}</label>
-            <div class="btn-group btn-group-sm">
-              <button type="button" class="btn" :class="!gridShowSuper ? 'btn-primary' : 'btn-outline-secondary'" @click="setGridShowSuper(false)">{{ t('grid.normal') }}</button>
-              <button type="button" class="btn" :class="gridShowSuper ? 'btn-primary' : 'btn-outline-secondary'" @click="setGridShowSuper(true)">{{ t('grid.withSuper') }}</button>
-            </div>
-          </div>
+          <label class="form-label mb-0">{{ t('cf.scheduleLabel') }}</label>
           <div class="sched-grid mt-1">
             <div class="sched-table">
               <div class="sched-head"></div>
@@ -951,13 +951,33 @@
                   <div class="sched-rowtime">{{ periodTimes.normal[p][0] }}-{{ periodTimes.normal[p][1] }}</div>
                 </div>
                 <div v-for="d in gridDays" :key="p+'-'+d" class="sched-cell"
-                  :class="{on: isCellOn(courseForm.scheduleCells, d, p)}"
-                  @click="toggleScheduleCell(d, p)"></div>
+                  :class="[{on: isRowOn(courseForm.scheduleCells, d, p)}, superCellClass(superAt(courseForm.scheduleCells, d, p))]"
+                  @click="toggleScheduleCell(d, p)">
+                  <div v-if="superAt(courseForm.scheduleCells, d, p)" class="sched-time">{{ superTimeNote(superAt(courseForm.scheduleCells, d, p)) }}</div>
+                </div>
                 <div v-if="p === '3'" class="sched-lunch">{{ t('grid.lunch') }}</div>
               </template>
             </div>
           </div>
           <div class="form-text">{{ t('cf.scheduleNote') }}</div>
+        </div>
+        <!-- Super時限への切り替え（Superがあるのは4限・5限だけ） -->
+        <div class="col-12" v-if="superCapableCells.length">
+          <label class="form-label">{{ t('cf.superLabel') }}</label>
+          <div class="d-flex flex-column gap-1">
+            <div v-for="cell in superCapableCells" :key="cell.day + '-' + gridRowOf(cell.period)" class="form-check">
+              <input class="form-check-input" type="checkbox"
+                :id="'sup-' + cell.day + '-' + gridRowOf(cell.period)"
+                :checked="superAt([cell], cell.day, gridRowOf(cell.period)) !== ''"
+                @change="setCellSuper(cell, $event.target.checked)">
+              <label class="form-check-label small" :for="'sup-' + cell.day + '-' + gridRowOf(cell.period)">
+                {{ weekdayLabels[cell.day] }}・{{ periodLabel(gridRowOf(cell.period)) }} →
+                Super{{ gridRowOf(cell.period) }}
+                （{{ periodTimes.normal['Super' + gridRowOf(cell.period)][0] }}-{{ periodTimes.normal['Super' + gridRowOf(cell.period)][1] }}）
+              </label>
+            </div>
+          </div>
+          <div class="form-text">{{ t('cf.superNote') }}</div>
         </div>
         <div class="col-12" v-if="courseForm.classrooms.length > 1 && courseForm.scheduleCells.length > 0">
           <label class="form-label">{{ t('cf.roomPerCell') }}</label>
@@ -1502,13 +1522,6 @@
           <div class="small fw-bold">{{ t('grid.weekOf', fmtSessionLabel(attWeekStart)) }}</div>
           <button type="button" class="btn btn-sm btn-outline-secondary" @click="attNextWeek()">{{ t('grid.nextWeek') }}</button>
         </div>
-        <div class="d-flex justify-content-end mb-1">
-          <div class="btn-group btn-group-sm">
-            <button type="button" class="btn" :class="!gridShowSuper ? 'btn-primary' : 'btn-outline-secondary'" @click="setGridShowSuper(false)">{{ t('grid.normal') }}</button>
-            <button type="button" class="btn" :class="gridShowSuper ? 'btn-primary' : 'btn-outline-secondary'" @click="setGridShowSuper(true)">{{ t('grid.withSuper') }}</button>
-          </div>
-        </div>
-
         <div class="sched-grid">
           <div class="sched-table">
             <div class="sched-head"></div>
@@ -1519,14 +1532,18 @@
                 <div class="sched-rowtime">{{ periodTimes.normal[p][0] }}-{{ periodTimes.normal[p][1] }}</div>
               </div>
               <template v-for="d in gridDays" :key="p+'-'+d">
-                <div v-if="isCellOn(selectedCourse.scheduleCells, d, p) && inTerm(weekCellDate(d), selectedCourse.term, selectedCourse.year)" class="sched-cell"
+                <div v-if="isRowOn(selectedCourse.scheduleCells, d, p) && inTerm(weekCellDate(d), selectedCourse.term, selectedCourse.year)" class="sched-cell"
                   :class="[sessionOpts.find(o => o.v === sessionStatusOf(selectedCourse, weekCellDate(d))).cls.replace('btn-','bg-'),
                            sessionStatusOf(selectedCourse, weekCellDate(d)) === 'late' ? 'text-dark' : 'text-white',
-                           attSelectedDate === weekCellDate(d) ? 'sel' : '']"
+                           attSelectedDate === weekCellDate(d) ? 'sel' : '',
+                           superCellClass(superAt(selectedCourse.scheduleCells, d, p))]"
                   @click="attSelectedDate = (attSelectedDate === weekCellDate(d) ? '' : weekCellDate(d))">
+                  <div v-if="superAt(selectedCourse.scheduleCells, d, p)" class="sched-time">{{ superTimeNote(superAt(selectedCourse.scheduleCells, d, p)) }}</div>
                   <div class="sched-date">{{ weekCellDate(d).slice(5).replace('-','/') }}</div>
                 </div>
-                <div v-else-if="isCellOn(selectedCourse.scheduleCells, d, p)" class="sched-cell off-term" :title="t('grid.noClassDay')">
+                <div v-else-if="isRowOn(selectedCourse.scheduleCells, d, p)" class="sched-cell off-term"
+                  :class="superCellClass(superAt(selectedCourse.scheduleCells, d, p))" :title="t('grid.noClassDay')">
+                  <div v-if="superAt(selectedCourse.scheduleCells, d, p)" class="sched-time">{{ superTimeNote(superAt(selectedCourse.scheduleCells, d, p)) }}</div>
                   <div class="sched-date">{{ weekCellDate(d).slice(5).replace('-','/') }}</div>
                 </div>
                 <div v-else class="sched-cell empty"></div>
@@ -2058,8 +2075,8 @@ const I18N = {
     'tut.gradeSave.body': '「保存」を押すと、確定成績と予想GPA（トレンド/最高/最低）に反映されます。',
     'tut.data.title': 'データ・同期・AI',
     'tut.data.body': '授業データの取込・AI読み取りキー・出席ポリシーの設定はこの画面。ログイン中は全端末で同期されます。',
-    'grid.normal': '通常',
-    'grid.withSuper': 'Super表示',
+    'cf.superLabel': 'Super時限にする',
+    'cf.superNote': 'Super4は昼休みへ食い込み、Super5は次の時限まで延びます。時間割では通常の時限のマスがその分はみ出して表示されます。',
     'grid.lunch': '昼休み',
     'grid.noClassDay': '学期の休み期間（授業なし・出席の対象外）',
     'grid.prevWeek': '← 前週',
@@ -2649,8 +2666,8 @@ const I18N = {
     'tut.gradeSave.body': 'Press "Save" to update your confirmed grade and predicted GPA (trend / best / worst).',
     'tut.data.title': 'Data, Sync & AI',
     'tut.data.body': 'This screen handles course-data import, the AI reader key, and attendance settings. Everything syncs across devices while signed in.',
-    'grid.normal': 'Normal',
-    'grid.withSuper': 'With Super',
+    'cf.superLabel': 'Make it a Super period',
+    'cf.superNote': 'Super 4 starts early and runs into the lunch break; Super 5 runs on into the next period. The timetable shows the normal cell extended by that much.',
     'grid.lunch': 'Lunch',
     'grid.noClassDay': 'Term break (no class, not counted for attendance)',
     'grid.prevWeek': '← Prev week',
@@ -3295,7 +3312,6 @@ createApp({
       },
       periodLabels: ['1','2','3','Super4','4','5','Super5','6','7'],
       gridDays: [1,2,3,4,5,6],   // 時間割グリッドの列順（月→土。日曜は授業がないため非表示）。値は曜日index
-      gridShowSuper: (localStorage.getItem('gpa_grid_show_super') ?? '1') !== '0',   // 時間割にSuper4/Super5を表示するか（端末ごとの表示設定）
       attWeekStart: '',   // 出席管理グリッドで表示中の週の月曜日（YYYY-MM-DD）
       attSelectedDate: '', // 出席管理グリッドでクリックして開いている日付の操作パネル対象
       homeWeekStart: '',   // ホーム画面の全授業まとめ時間割：表示中の週の月曜日
@@ -3383,19 +3399,18 @@ createApp({
   },
 
   computed: {
-    // 時間割グリッドに表示する時限（Super4/Super5の表示切替を反映）。
-    // 実際にSuper時限を使う授業があるときは、切替がOFFでも隠さない（授業が見えなくなるのを防ぐ）
+    // 時間割グリッドの行。Super4/Super5は専用の行を作らず、4限・5限の行にマスを置いて
+    // はみ出させて表すので、ここには出さない。
     visiblePeriodLabels() {
-      if (this.gridShowSuper || this.anySuperInUse) return this.periodLabels;
       return this.periodLabels.filter(p => !p.startsWith('Super'));
     },
-    // 登録済み・編集中・表示中の授業がSuper時限を使っているか
-    anySuperInUse() {
-      const has = cells => (cells || []).some(c => String(c.period || '').startsWith('Super'));
-      if (this.courseForm && has(this.courseForm.scheduleCells)) return true;
-      if (this.selectedCourse && has(this.selectedCourse.scheduleCells)) return true;
-      return (this.currentTermCourses || []).some(c => has(c.scheduleCells));
+    // Super時限に変えられるコマ（Superがあるのは4限と5限だけ）
+    superCapableCells() {
+      if (!this.courseForm) return [];
+      return (this.courseForm.scheduleCells || [])
+        .filter(c => ['4', '5'].indexOf(this.gridRowOf(c.period)) !== -1);
     },
+    // 登録済み・編集中・表示中の授業がSuper時限を使っているか
     weekdayLabels() {
       return this.lang === 'ja' ? ['日','月','火','水','木','金','土'] : ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
     },
@@ -5942,12 +5957,10 @@ createApp({
     // 時間割グリッドのマスをトグル（登録フォーム用）
     toggleScheduleCell(day, period) {
       if (!this.courseForm.scheduleCells) this.courseForm.scheduleCells = [];
-      const idx = this.courseForm.scheduleCells.findIndex(c => c.day === day && c.period === period);
+      // Super時限も同じ行のマスなので、その行に何か入っていれば消す
+      const idx = this.courseForm.scheduleCells.findIndex(c => c.day === day && this.gridRowOf(c.period) === period);
       if (idx >= 0) this.courseForm.scheduleCells.splice(idx, 1);
       else this.courseForm.scheduleCells.push({ day, period });
-    },
-    isCellOn(cells, day, period) {
-      return (cells || []).some(c => c.day === day && c.period === period);
     },
     courseDisplayName(course) {
       return course.calendarName || course.name;
@@ -5960,12 +5973,53 @@ createApp({
     cellRoom(course, day, period) {
       const rooms = this.courseRooms(course);
       if (rooms.length === 1) return rooms[0];
-      const cell = (course.scheduleCells || []).find(c => c.day === day && c.period === period);
+      const cell = this.cellAtRow(course.scheduleCells, day, period);
       return (cell && cell.room) || '';
     },
-    setGridShowSuper(v) {
-      this.gridShowSuper = v;
-      localStorage.setItem('gpa_grid_show_super', v ? '1' : '0');
+
+    // ── Super時限（4限・5限だけに存在し、通常より長い）────────────────
+    // 専用の行は作らず、対応する通常時限の行にマスを置いてはみ出させて表す。
+    // Super4は開始が早いので昼休みへ、Super5は終了が遅いので次の時限側へ伸ばす。
+    gridRowOf(period) {
+      const p = String(period || '');
+      if (p === 'Super4') return '4';
+      if (p === 'Super5') return '5';
+      return p;
+    },
+    // その曜日・その行に入るコマ（Super時限も対応する通常時限の行で拾う）
+    cellAtRow(cells, day, row) {
+      return (cells || []).find(c => c.day === day && this.gridRowOf(c.period) === row) || null;
+    },
+    isRowOn(cells, day, row) {
+      return !!this.cellAtRow(cells, day, row);
+    },
+    // その行に入っているコマがSuper時限ならその名前、通常時限なら ''
+    superAt(cells, day, row) {
+      const cell = this.cellAtRow(cells, day, row);
+      const p = cell ? String(cell.period) : '';
+      return p.indexOf('Super') === 0 ? p : '';
+    },
+    superCellClass(superPeriod) {
+      if (superPeriod === 'Super4') return 'super-up';
+      if (superPeriod === 'Super5') return 'super-down';
+      return '';
+    },
+    // 通常の時限と違う時刻だけを出す（Super4は開始が早い、Super5は終了が遅い）
+    superTimeNote(superPeriod) {
+      const tt = this.periodTimes.normal;
+      const base = this.gridRowOf(superPeriod);
+      if (!superPeriod || base === superPeriod || !tt[superPeriod] || !tt[base]) return '';
+      const sameStart = tt[superPeriod][0] === tt[base][0];
+      const sameEnd = tt[superPeriod][1] === tt[base][1];
+      if (sameStart && sameEnd) return '';
+      if (sameEnd) return tt[superPeriod][0] + '〜';
+      if (sameStart) return '〜' + tt[superPeriod][1];
+      return tt[superPeriod][0] + '〜' + tt[superPeriod][1];
+    },
+    // 授業登録でそのコマをSuper時限に切り替える
+    setCellSuper(cell, on) {
+      const base = this.gridRowOf(cell.period);
+      cell.period = on ? 'Super' + base : base;
     },
     // ── 出席管理グリッドの週送り ──────────────────────
     mondayOf(dateStr) {
@@ -6036,7 +6090,11 @@ createApp({
       this.homeAttCourseId = ''; this.homeAttDate = '';
     },
     homeCourseAt(day, period) {
-      return this.currentTermCourses.find(c => this.isCellOn(c.scheduleCells, day, period));
+      return this.currentTermCourses.find(c => this.isRowOn(c.scheduleCells, day, period));
+    },
+    homeSuperAt(day, row) {
+      const c = this.homeCourseAt(day, row);
+      return c ? this.superAt(c.scheduleCells, day, row) : '';
     },
     selectHomeCell(course, dateStr) {
       if (this.homeAttCourseId === course.id && this.homeAttDate === dateStr) { this.homeAttCourseId = ''; this.homeAttDate = ''; }
