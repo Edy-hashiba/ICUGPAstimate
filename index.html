@@ -462,6 +462,11 @@
           {{ termDefs[tm.term].name.replace(' Term','') }}:
           <strong>{{ tm.letter || '―' }}</strong>
         </span>
+        <!-- Overseas Academic Skills は1ターム分の代わりなので、学期と並べて1枠として出す -->
+        <span v-for="ov in eg.overseas" :key="'ov-' + ov.term" class="small" style="color:#7c3aed">
+          {{ t('home.elaOverseas') }}:
+          <strong>{{ ov.letter || '―' }}</strong>
+        </span>
         <span class="ms-auto small">
           {{ t('home.elaFinal') }}
           <strong style="color:#7c3aed;font-size:1.05rem">{{ eg.letter || '―' }}</strong>
@@ -2103,6 +2108,7 @@ const I18N = {
     'home.elaComp_AS': 'AS',
     'home.elaCredits': (n) => n + '単位',
     'home.elaFinal': '最終:',
+    'home.elaOverseas': '海外研修',
     'home.timetableTitle': '🗓 時間割・出席',
     'home.timetableNote': 'マスをタップして出席を記録できます。授業名をタップ（下の一覧から開く）すると詳細を編集できます。',
     'home.registeredCourses': (n) => `登録授業（${n}）`,
@@ -2693,6 +2699,7 @@ const I18N = {
     'home.elaComp_AS': 'AS',
     'home.elaCredits': (n) => n + ' credits',
     'home.elaFinal': 'Final:',
+    'home.elaOverseas': 'Overseas',
     'home.timetableTitle': '🗓 Timetable & Attendance',
     'home.timetableNote': 'Tap a cell to record attendance. Tap a course name (open it from the list below) to edit details.',
     'home.registeredCourses': (n) => `Courses (${n})`,
@@ -4219,8 +4226,17 @@ createApp({
       const comp = String(course.elaComp || '').toUpperCase().replace(/\s/g, '');
       if (comp === 'ARW') return 'ARW';
       if (comp === 'RCA') return 'RCA';
-      if (['ATS', 'S&L', 'SL', 'ER4', 'ER', 'R&E', 'RE', 'AS'].indexOf(comp) !== -1) return 'AS';
+      if (['ATS', 'S&L', 'SL', 'ER4', 'ER', 'R&E', 'RE', 'AS', 'OAS'].indexOf(comp) !== -1) return 'AS';
       return '';
+    },
+    // Overseas Academic Skills（ELG101）か。ASの1ターム分の代わりになる科目で、
+    // 取ると必要タームが1つ減る（stream3/4なら3ターム→2ターム＋Overseas）。
+    // 科目名の自動判定では「Academic Skills」に引っかかって普通のATSになってしまうため
+    // 専用の成分コード OAS に分けているが、それ以前に登録した授業も拾えるよう科目コードでも判定する。
+    isOverseasAS(course) {
+      if (!course) return false;
+      if (String(course.elaComp || '').toUpperCase() === 'OAS') return true;
+      return String(course.courseCode || '').toUpperCase() === 'ELG101';
     },
     // ASの単位数は履修中のstreamで決まる。公式リストのAcademic Skills科目（ELA0x2）から取得する。
     asCreditsForStream() {
@@ -4253,11 +4269,16 @@ createApp({
         // （個々の科目に入っている数字はASの単位ではないため、最大値を採ると誤りになる）。
         let credits = list.reduce((m, c) => Math.max(m, this.courseCredits(c)), 0);
         if (g === 'AS') credits = this.asCreditsForStream() || credits;
+        // Overseas Academic Skills は「1ターム分のAS」の代わりになる科目。
+        // 同じ学期の他のASと平均してしまうと1枠ぶんに潰れてしまうので、学期の集計から外し、
+        // 独立した1枠として最終成績の平均に加える（春にAS＋Overseas・秋にASなら3つの平均）。
+        const overseasCs = list.filter(c => this.isOverseasAS(c));
+        const normalCs = list.filter(c => !this.isOverseasAS(c));
         const terms = [];
         const regTerms = [];   // 成績がまだ無くても「履修した学期」は覚えておく（単位の計上先に使う）
         let sum = 0, n = 0;
         for (const t of ['spring', 'autumn', 'winter']) {
-          const cs = list.filter(c => c.term === t);
+          const cs = normalCs.filter(c => c.term === t);
           if (!cs.length) continue;
           regTerms.push(t);
           let ts = 0, tn = 0;
@@ -4272,14 +4293,26 @@ createApp({
           terms.push({ term: t, score: avg, letter: this.scoreToGrade(avg, cs[0])?.grade || null, confirmed: cs.every(c => c.actualGrade) });
           sum += avg; n++;
         }
+        // Overseas も1枠＝1学期と同じ重みで平均に入れる
+        const overseas = [];
+        for (const c of overseasCs) {
+          if (!regTerms.includes(c.term)) regTerms.push(c.term);
+          const letter = c.actualGrade || this.scoreToGrade(this.predictedScore(c), c)?.grade;
+          const sc = this.letterScore(letter, c);
+          if (sc === null) continue;
+          overseas.push({ term: c.term, score: sc, letter, confirmed: !!c.actualGrade });
+          sum += sc; n++;
+        }
+        regTerms.sort((a, b) => ['spring','autumn','winter'].indexOf(a) - ['spring','autumn','winter'].indexOf(b));
         // 各学期は +/- 付きで出すが、平均した最終成績は他の授業と同じA〜Eにする
         const avgScore = n ? sum / n : null;
         const fin = this.plainScoreToGrade(avgScore);
         out.push({
-          key, year: yr, group: g, credits, terms, regTerms, avgScore,
+          key, year: yr, group: g, credits, terms, regTerms, overseas, avgScore,
           letter: fin ? fin.grade : null,
           gpa: fin ? fin.gpa : null,
-          allConfirmed: terms.length > 0 && terms.every(t => t.confirmed),
+          allConfirmed: (terms.length + overseas.length) > 0
+            && terms.every(t => t.confirmed) && overseas.every(o => o.confirmed),
         });
       }
       return out;
@@ -4296,8 +4329,11 @@ createApp({
     // 通算GPAにだけ入れる（途中段階では目安として学期GPAにも入れておく）。
     elaFullyConfirmed(eg) {
       const need = this.elaTermsForStream();
-      const done = (eg.terms || []).filter(t => t.confirmed).length;
-      // streamが未設定なら学期数を要求できないので、履修済みの学期が全部確定していれば確定とみなす
+      // Overseas Academic Skills は1ターム分の代わりになるので、確定した枠として学期と同じに数える
+      // （stream3で「春AS＋Overseas・秋AS」なら 2学期＋Overseas＝3枠で要件を満たす）
+      const done = (eg.terms || []).filter(t => t.confirmed).length
+                 + (eg.overseas || []).filter(o => o.confirmed).length;
+      // streamが未設定なら学期数を要求できないので、履修済みの枠が全部確定していれば確定とみなす
       if (!need) return !!eg.allConfirmed;
       return done >= need;
     },
@@ -4546,7 +4582,9 @@ createApp({
     courseTypeOf(code, title) {
       const t = title || '';
       let elaComp = '';
-      if (/academic reading and writing/i.test(t)) elaComp = 'ARW';
+      // Overseas Academic Skills は「Academic Skills」より先に見る（後ろだとATSに吸われる）
+      if (/overseas\s+academic\s+skills/i.test(t)) elaComp = 'OAS';
+      else if (/academic reading and writing/i.test(t)) elaComp = 'ARW';
       else if (/reading and content analysis/i.test(t)) elaComp = 'RCA';
       else if (/speaking and listening/i.test(t)) elaComp = 'S&L';
       else if (/academic tools and strategies|academic skills/i.test(t)) elaComp = 'ATS';
