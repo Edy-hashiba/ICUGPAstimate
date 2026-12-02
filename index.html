@@ -4284,6 +4284,23 @@ createApp({
       }
       return out;
     },
+    // ELAを何学期履修するかはstreamで決まる。stream1は春のみ、stream2は春と秋、stream3/4は春秋冬。
+    // 0 を返したときは（streamが未設定で）判定できないという意味。
+    elaTermsForStream() {
+      const m = /Stream\s*([1-4])/i.exec(this.profile.langProgram || '');
+      if (!m) return 0;
+      return { '1': 1, '2': 2, '3': 3, '4': 3 }[m[1]] || 0;
+    },
+    // ELAの成績が「完全に確定した」か＝streamが要求する学期数ぶん、確定成績が揃っているか。
+    // 確定するとELAは1年分の1科目として扱いが決まるので、学期ごとのGPAからは外して
+    // 通算GPAにだけ入れる（途中段階では目安として学期GPAにも入れておく）。
+    elaFullyConfirmed(eg) {
+      const need = this.elaTermsForStream();
+      const done = (eg.terms || []).filter(t => t.confirmed).length;
+      // streamが未設定なら学期数を要求できないので、履修済みの学期が全部確定していれば確定とみなす
+      if (!need) return !!eg.allConfirmed;
+      return done >= need;
+    },
     // ELAを1学期分のGPAに算入するときの取り分。
     // ELAの最終成績は全学期の平均・単位は通年で一括だが、それをそのまま1学期のGPAに入れると
     // 他の学期の成績がその学期のGPAに混ざってしまう（春がBだと秋が全部Aでも4.0にならない）。
@@ -4312,7 +4329,9 @@ createApp({
       for (const eg of this.elaGroups()) {
         if (!elaIn[eg.key]) continue;
         if (term) {
-          // その学期のELAの成績が確定していれば、その学期ぶんだけ算入
+          // 完全に確定したELAは1年分の1科目なので、学期GPAからは外して通算だけに入れる
+          if (this.elaFullyConfirmed(eg)) continue;
+          // 途中段階では、その学期のELAの成績が確定していればその学期ぶんだけ算入
           const sh = this.elaTermShare(eg, term);
           if (!sh || !sh.confirmed || !(sh.credits > 0)) continue;
           tp += sh.gpa * sh.credits; tc += sh.credits; n++;
@@ -4345,6 +4364,8 @@ createApp({
       for (const eg of this.elaGroups()) {
         if (!elaIn[eg.key]) continue;
         if (term) {
+          // 完全に確定したELAは1年分の1科目なので、学期GPAからは外して通算だけに入れる
+          if (this.elaFullyConfirmed(eg)) continue;
           const sh = this.elaTermShare(eg, term);
           if (!sh || !(sh.credits > 0)) continue;
           tp += sh.gpa * sh.credits; tc += sh.credits; n++;
