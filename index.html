@@ -4239,10 +4239,18 @@ createApp({
       return String(course.courseCode || '').toUpperCase() === 'ELG101';
     },
     // ASの単位数は履修中のstreamで決まる。公式リストのAcademic Skills科目（ELA0x2）から取得する。
-    asCreditsForStream() {
+    // ELAの単位数はstreamごとに決まっているので、履修リストの公式科目から引く。
+    // ARW → ELA0x0 / RCA → ELA0x1 / AS → ELA0x2（x はstream番号）。
+    // ASはS&L・ATS・ER4・R&Eに分かれていて個々の科目に単位が付かず、ARW/RCAも
+    // 授業ごとに入力された数字が単位数として正しいとは限らないため、引けたらそちらを優先する。
+    // 0 を返すのは「引けなかった」という意味（streamが未設定、またはそのstreamにその科目が無い。
+    // 例: stream1・2にRCAは無く、stream1にASは無い）。そのときは入力値をそのまま使う。
+    elaCreditsForStream(group) {
       const m = /Stream\s*([1-4])/i.exec(this.profile.langProgram || '');
       if (!m) return 0;
-      const rec = (this.courseMaster || []).find(c => c.code === 'ELA0' + m[1] + '2');
+      const suffix = { ARW: '0', RCA: '1', AS: '2' }[group];
+      if (suffix === undefined) return 0;
+      const rec = (this.courseMaster || []).find(c => c.code === 'ELA0' + m[1] + suffix);
       return rec ? this.parseCreditsStr(rec.credits).credits : 0;
     },
     // 各ELAグループの、現在までの学期成績・その平均・最終成績・単位数
@@ -4264,11 +4272,10 @@ createApp({
         const list = map[key];
         const g = key.split('/')[1];
         const yr = years[key];
-        // 単位はグループ内の最大値（ER4のように単位が付かない科目が混ざるため）。
-        // ASはS&L/ATS/ER4/R&Eに分かれていて個々の科目に単位が無いので、streamで決まる単位数を優先する
-        // （個々の科目に入っている数字はASの単位ではないため、最大値を採ると誤りになる）。
+        // 単位はstreamで決まる公式の値を優先し、引けないときだけ入力値の最大値を使う
+        // （ER4のように単位が付かない科目が混ざるので、入力値は最大値を採る）。
         let credits = list.reduce((m, c) => Math.max(m, this.courseCredits(c)), 0);
-        if (g === 'AS') credits = this.asCreditsForStream() || credits;
+        credits = this.elaCreditsForStream(g) || credits;
         // Overseas Academic Skills は「1ターム分のAS」の代わりになる科目。
         // 同じ学期の他のASと平均してしまうと1枠ぶんに潰れてしまうので、学期の集計から外し、
         // 独立した1枠として最終成績の平均に加える（春にAS＋Overseas・秋にASなら3つの平均）。
