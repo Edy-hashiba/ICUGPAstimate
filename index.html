@@ -335,84 +335,62 @@
       <div class="text-muted mt-1" style="font-size:.7rem">{{ t('home.actualGradeNote') }}</div>
     </div>
 
-    <!-- GPA Summary Card -->
+    <!-- GPA（当学期の大きい数字 ＋ ターム別・通算を1枚にまとめたカード） -->
     <div class="card mb-3" style="border-radius:16px;border:none;background:linear-gradient(135deg,#1a56db 0%,#3b82f6 100%);">
-      <div class="card-body text-white text-center py-3">
-        <div style="font-size:.85rem;opacity:.85">{{ t('home.predictedGpaFor', termDefs[currentTerm].name) }}</div>
-        <div v-if="overallPredictedGPA !== null" style="font-size:3rem;font-weight:800;line-height:1.1">{{ overallPredictedGPA }}</div>
-        <div v-else style="font-size:1.2rem;opacity:.7">{{ t('home.noGradeData') }}</div>
-        <div style="font-size:.78rem;opacity:.7">{{ t('home.courseCountWeighted', currentTermCourses.length) }}</div>
-        <div v-if="overallPredictedGPAPooled !== null" style="font-size:.8rem;opacity:.95;margin-top:5px;border-top:1px solid rgba(255,255,255,.25);padding-top:5px">
-          {{ t('home.pooledGpa') }} <strong>{{ overallPredictedGPAPooled }}</strong>
-        </div>
-        <div v-if="confirmedTermCount > 0" style="font-size:.85rem;margin-top:5px;border-top:1px solid rgba(255,255,255,.25);padding-top:5px">
-          {{ t('home.actualGpaConfirmed', confirmedTermCount) }} <strong style="font-size:1.05rem">{{ confirmedTermGPA }}</strong>
-        </div>
-      </div>
-    </div>
+      <div class="card-body text-white py-3">
 
-    <!-- 単位 -->
-    <div v-if="courses.length" class="card mb-3" style="border-radius:14px">
-      <div class="card-body py-2">
-        <div class="section-label mb-2">{{ t('home.creditsTitle') }}</div>
-        <div class="d-flex flex-wrap gap-2 text-center">
-          <div v-for="tc in ['spring','autumn','winter']" :key="tc" class="flex-fill p-2 rounded" style="background:#f8fafc;min-width:84px">
-            <div class="text-muted" style="font-size:.72rem">{{ termDefs[tc].name.replace(' Term','') }}</div>
-            <div class="fw-bold" style="font-size:1.2rem">{{ creditSummary({year:currentYear, term:tc}).regText }}</div>
-            <div class="text-muted" style="font-size:.66rem">{{ t('home.creditsUnit') }}</div>
+        <!-- 主役の数字。全科目に確定成績が入ったら「実際のGPA」に入れ替わる -->
+        <div class="text-center">
+          <div style="font-size:.85rem;opacity:.85">
+            {{ termAllConfirmed ? t('home.actualGpaFor', termDefs[currentTerm].name) : t('home.predictedGpaFor', termDefs[currentTerm].name) }}
           </div>
-          <div class="flex-fill p-2 rounded" style="background:#f0fdf4;min-width:104px">
-            <div style="font-size:.72rem;color:#15803d">{{ t('home.creditsExpected') }}</div>
-            <div class="fw-bold" style="font-size:1.35rem;color:#15803d">{{ allCredits.predText }}</div>
-            <div class="text-muted" style="font-size:.66rem">{{ t('home.creditsOfRegistered', allCredits.regText) }}</div>
-          </div>
-          <div class="flex-fill p-2 rounded" style="background:#fffbeb;min-width:104px">
-            <div style="font-size:.72rem;color:#b45309">{{ t('home.creditsEarned') }}</div>
-            <div class="fw-bold" style="font-size:1.35rem;color:#b45309">{{ allCredits.confText }}</div>
-            <div class="text-muted" style="font-size:.66rem">{{ t('home.creditsConfirmedOnly') }}</div>
+          <div v-if="headlineGPA !== null" style="font-size:3rem;font-weight:800;line-height:1.1">{{ headlineGPA }}</div>
+          <div v-else style="font-size:1.2rem;opacity:.7">{{ t('home.noGradeData') }}</div>
+          <div style="font-size:.78rem;opacity:.7">
+            {{ termAllConfirmed ? t('home.confirmedCountWeighted', confirmedTermCount) : t('home.courseCountWeighted', currentTermCourses.length) }}
           </div>
         </div>
-        <div class="text-muted mt-1" style="font-size:.68rem">{{ t('home.creditsNote') }}</div>
-      </div>
-    </div>
 
-    <!-- ターム横断・累積GPA -->
-    <div v-if="courses.length" class="card mb-3" style="border-radius:14px">
-      <div class="card-body py-2">
-        <div class="section-label mb-2">{{ t('home.crossTermGpa') }}</div>
-        <div class="d-flex flex-wrap gap-2 text-center">
-          <div v-for="tc in ['spring','autumn','winter']" :key="tc" class="flex-fill p-2 rounded" style="background:#f8fafc;min-width:84px">
-            <div class="text-muted" style="font-size:.72rem">{{ termDefs[tc].name.replace(' Term','') }}</div>
-            <div class="fw-bold" style="font-size:1.2rem">{{ termPredictedGPA(tc) !== null ? termPredictedGPA(tc).toFixed(2) : '―' }}</div>
-            <div class="text-muted" style="font-size:.66rem">{{ t('home.courseCountShort', courses.filter(c => c.term===tc && c.year===currentYear).length) }}</div>
+        <!-- 主役でないほうのGPAを下に小さく添える -->
+        <template v-if="termAllConfirmed">
+          <!-- 全科目確定だと予想GPAは確定成績から計算されるので、ふつうは実際のGPAと同じ値になる。
+               同じなら出さず、何らかの理由で食い違ったときだけ出す -->
+          <div v-if="overallPredictedGPA !== null && overallPredictedGPA !== confirmedTermGPA"
+               class="text-center mt-2 pt-2"
+               style="border-top:1px solid rgba(255,255,255,.25);font-size:.82rem;opacity:.95">
+            {{ t('home.predictedShort') }} <strong style="font-size:1.02rem">{{ overallPredictedGPA }}</strong>
           </div>
-          <div class="flex-fill p-2 rounded" style="background:#eef2ff;min-width:96px">
-            <div style="font-size:.72rem;color:#1e3a8a">{{ t('home.cumulative') }}</div>
-            <div class="fw-bold text-primary" style="font-size:1.35rem">{{ cumulativeGPA !== null ? cumulativeGPA.toFixed(2) : '―' }}</div>
-            <div v-if="cumulativePooledGPA !== null" style="font-size:.66rem;color:#6b7280">{{ t('home.pooledShort') }} {{ cumulativePooledGPA.toFixed(2) }}</div>
+        </template>
+        <template v-else>
+          <div v-if="overallPredictedGPAPooled !== null" class="text-center mt-2 pt-2"
+               style="border-top:1px solid rgba(255,255,255,.25);font-size:.8rem;opacity:.95">
+            {{ t('home.pooledGpa') }} <strong>{{ overallPredictedGPAPooled }}</strong>
           </div>
+          <div v-if="confirmedTermCount > 0" class="text-center mt-2 pt-2"
+               style="border-top:1px solid rgba(255,255,255,.25);font-size:.85rem">
+            {{ t('home.actualGpaConfirmed', confirmedTermCount) }} <strong style="font-size:1.05rem">{{ confirmedTermGPA }}</strong>
+          </div>
+        </template>
+
+        <!-- ターム別・通算（旧「ターム横断 予想GPA」セクションを同じカードに統合） -->
+        <div v-if="courses.length" class="mt-3 pt-2" style="border-top:1px solid rgba(255,255,255,.3)">
+          <div class="text-center mb-2" style="font-size:.72rem;opacity:.8">{{ t('home.byTerm') }}</div>
+          <div class="d-flex flex-wrap gap-2 text-center">
+            <div v-for="tc in ['spring','autumn','winter']" :key="tc" class="flex-fill p-2 rounded"
+                 :style="'min-width:76px;background:rgba(255,255,255,' + (tc===currentTerm ? '.3' : '.13') + ')'">
+              <div style="font-size:.7rem;opacity:.85">{{ termDefs[tc].name.replace(' Term','') }}</div>
+              <div class="fw-bold" style="font-size:1.15rem">{{ termPredictedGPA(tc) !== null ? termPredictedGPA(tc).toFixed(2) : '―' }}</div>
+              <div style="font-size:.64rem;opacity:.75">{{ t('home.courseCountShort', courses.filter(c => c.term===tc && c.year===currentYear).length) }}</div>
+            </div>
+            <div class="flex-fill p-2 rounded" style="min-width:92px;background:rgba(255,255,255,.92)">
+              <div style="font-size:.7rem;color:#1e3a8a">{{ t('home.cumulative') }}</div>
+              <div class="fw-bold" style="font-size:1.3rem;color:#1a56db">{{ cumulativeGPA !== null ? cumulativeGPA.toFixed(2) : '―' }}</div>
+              <div v-if="cumulativePooledGPA !== null" style="font-size:.64rem;color:#475569">{{ t('home.pooledShort') }} {{ cumulativePooledGPA.toFixed(2) }}</div>
+            </div>
+          </div>
+          <div class="text-center mt-2" style="font-size:.66rem;opacity:.75">{{ t('home.crossTermNote') }}</div>
         </div>
-        <div class="text-muted mt-1" style="font-size:.68rem">{{ t('home.crossTermNote') }}</div>
-      </div>
-    </div>
 
-    <!-- ELA Cross-Term (if any ELA courses exist) -->
-    <div v-if="elaGroups(currentYear).length > 0" class="ela-section mb-3">
-      <div class="section-label">{{ t('home.elaYearTitle') }}</div>
-      <div class="small text-muted mb-2">{{ t('home.elaYearDesc') }}</div>
-      <div v-for="eg in elaGroups(currentYear)" :key="eg.key" class="d-flex align-items-center gap-2 flex-wrap py-1"
-           style="border-top:1px solid #ede9fe">
-        <strong style="min-width:3.2rem">{{ t('home.elaComp_' + eg.group) }}</strong>
-        <span class="text-muted small">{{ t('home.elaCredits', eg.credits) }}</span>
-        <span v-for="tm in eg.terms" :key="tm.term" class="small">
-          {{ termDefs[tm.term].name.replace(' Term','') }}:
-          <strong>{{ tm.letter || '―' }}</strong>
-        </span>
-        <span class="ms-auto small">
-          {{ t('home.elaFinal') }}
-          <strong style="color:#7c3aed;font-size:1.05rem">{{ eg.letter || '―' }}</strong>
-          <span v-if="eg.avgScore !== null" class="text-muted ms-1">({{ eg.avgScore.toFixed(1) }})</span>
-        </span>
       </div>
     </div>
 
@@ -470,6 +448,51 @@
         </div>
       </div>
       <div class="form-text mt-1">{{ t('home.timetableNote') }}</div>
+    </div>
+
+    <!-- ELA Cross-Term (if any ELA courses exist) -->
+    <div v-if="elaGroups(currentYear).length > 0" class="ela-section mb-3">
+      <div class="section-label">{{ t('home.elaYearTitle') }}</div>
+      <div class="small text-muted mb-2">{{ t('home.elaYearDesc') }}</div>
+      <div v-for="eg in elaGroups(currentYear)" :key="eg.key" class="d-flex align-items-center gap-2 flex-wrap py-1"
+           style="border-top:1px solid #ede9fe">
+        <strong style="min-width:3.2rem">{{ t('home.elaComp_' + eg.group) }}</strong>
+        <span class="text-muted small">{{ t('home.elaCredits', eg.credits) }}</span>
+        <span v-for="tm in eg.terms" :key="tm.term" class="small">
+          {{ termDefs[tm.term].name.replace(' Term','') }}:
+          <strong>{{ tm.letter || '―' }}</strong>
+        </span>
+        <span class="ms-auto small">
+          {{ t('home.elaFinal') }}
+          <strong style="color:#7c3aed;font-size:1.05rem">{{ eg.letter || '―' }}</strong>
+          <span v-if="eg.avgScore !== null" class="text-muted ms-1">({{ eg.avgScore.toFixed(1) }})</span>
+        </span>
+      </div>
+    </div>
+
+    <!-- 単位 -->
+    <div v-if="courses.length" class="card mb-3" style="border-radius:14px">
+      <div class="card-body py-2">
+        <div class="section-label mb-2">{{ t('home.creditsTitle') }}</div>
+        <div class="d-flex flex-wrap gap-2 text-center">
+          <div v-for="tc in ['spring','autumn','winter']" :key="tc" class="flex-fill p-2 rounded" style="background:#f8fafc;min-width:84px">
+            <div class="text-muted" style="font-size:.72rem">{{ termDefs[tc].name.replace(' Term','') }}</div>
+            <div class="fw-bold" style="font-size:1.2rem">{{ creditSummary({year:currentYear, term:tc}).regText }}</div>
+            <div class="text-muted" style="font-size:.66rem">{{ t('home.creditsUnit') }}</div>
+          </div>
+          <div class="flex-fill p-2 rounded" style="background:#f0fdf4;min-width:104px">
+            <div style="font-size:.72rem;color:#15803d">{{ t('home.creditsExpected') }}</div>
+            <div class="fw-bold" style="font-size:1.35rem;color:#15803d">{{ allCredits.predText }}</div>
+            <div class="text-muted" style="font-size:.66rem">{{ t('home.creditsOfRegistered', allCredits.regText) }}</div>
+          </div>
+          <div class="flex-fill p-2 rounded" style="background:#fffbeb;min-width:104px">
+            <div style="font-size:.72rem;color:#b45309">{{ t('home.creditsEarned') }}</div>
+            <div class="fw-bold" style="font-size:1.35rem;color:#b45309">{{ allCredits.confText }}</div>
+            <div class="text-muted" style="font-size:.66rem">{{ t('home.creditsConfirmedOnly') }}</div>
+          </div>
+        </div>
+        <div class="text-muted mt-1" style="font-size:.68rem">{{ t('home.creditsNote') }}</div>
+      </div>
     </div>
 
     <!-- Course List -->
@@ -2049,11 +2072,14 @@ const I18N = {
     'home.actualGradeNone': '未',
     'home.actualGradeNote': '「未」で取り消し。入力した科目はトップのGPAに確定成績で反映され、「実際のGPA」にも集計されます。',
     'home.predictedGpaFor': (name) => `${name} 予想 GPA`,
+    'home.actualGpaFor': (name) => `✅ ${name} 実際のGPA`,
+    'home.confirmedCountWeighted': (n) => `全${n}科目の成績が確定 · 単位数で加重平均`,
+    'home.predictedShort': '予想GPAは',
+    'home.byTerm': 'ターム別・通算',
     'home.noGradeData': '成績データなし',
     'home.courseCountWeighted': (n) => `登録授業 ${n} 件 · 単位数で加重平均`,
     'home.pooledGpa': '想定予想GPA（未入力=65%）:',
     'home.actualGpaConfirmed': (n) => `✅ 実際のGPA（確定 ${n} 科目）:`,
-    'home.crossTermGpa': '📊 ターム横断 予想GPA',
     'home.creditsTitle': '🎓 単位',
     'home.creditsUnit': '履修単位',
     'home.creditsExpected': '取得見込み',
@@ -2636,11 +2662,14 @@ const I18N = {
     'home.actualGradeNone': 'None',
     'home.actualGradeNote': '"None" clears it. Courses you set here use the confirmed grade for the GPA at the top, and are included in "Actual GPA".',
     'home.predictedGpaFor': (name) => `${name} Predicted GPA`,
+    'home.actualGpaFor': (name) => `✅ ${name} Actual GPA`,
+    'home.confirmedCountWeighted': (n) => `All ${n} course(s) confirmed · weighted by credits`,
+    'home.predictedShort': 'Predicted was',
+    'home.byTerm': 'By term / cumulative',
     'home.noGradeData': 'No grade data',
     'home.courseCountWeighted': (n) => `${n} course(s) registered · weighted by credits`,
     'home.pooledGpa': 'Estimated GPA (ungraded = 65%):',
     'home.actualGpaConfirmed': (n) => `✅ Actual GPA (${n} confirmed):`,
-    'home.crossTermGpa': '📊 Predicted GPA by Term',
     'home.creditsTitle': '🎓 Credits',
     'home.creditsUnit': 'registered',
     'home.creditsExpected': 'On track for',
@@ -3501,13 +3530,13 @@ createApp({
 
     // 単位加重平均: Σ(GP × 単位数) ÷ Σ(単位数)。確定成績があればそれを優先。
     overallPredictedGPA() {
-      const g = this.weightedGPA(this.currentTermCourses, c => this.predictedScore(c));
+      const g = this.weightedGPA(this.currentTermCourses, c => this.predictedScore(c), this.currentTerm);
       return g === null ? null : g.toFixed(2);
     },
 
     // 予想③（プール方式・未入力=65%）の単位加重GPA
     overallPredictedGPAPooled() {
-      const g = this.weightedGPA(this.currentTermCourses, c => this.pooledScore(c));
+      const g = this.weightedGPA(this.currentTermCourses, c => this.pooledScore(c), this.currentTerm);
       return g === null ? null : g.toFixed(2);
     },
 
@@ -3521,8 +3550,19 @@ createApp({
 
     // 確定成績のみの実際GPA（当学期 / 全ターム通算）。confirmedGPAof は methods 側。
     confirmedTermCount() { return this.currentTermCourses.filter(c => c.actualGrade).length; },
-    confirmedTermGPA() { return this.confirmedGPAof(this.currentTermCourses); },
+    confirmedTermGPA() { return this.confirmedGPAof(this.currentTermCourses, this.currentTerm); },
     confirmedCumulativeGPA() { return this.confirmedGPAof(this.courses); },
+
+    // 当学期の授業がすべて確定成績まで入っているか。
+    // 入っていれば「予想」ではなく「実際」のGPAを主役にする
+    termAllConfirmed() {
+      const list = this.currentTermCourses;
+      return list.length > 0 && list.every(c => c.actualGrade);
+    },
+    // カードの大きい数字。全科目確定なら実際のGPA、まだなら予想GPA
+    headlineGPA() {
+      return this.termAllConfirmed ? this.confirmedTermGPA : this.overallPredictedGPA;
+    },
 
     // courseForm computed
     criteriaTotal() {
@@ -4244,7 +4284,20 @@ createApp({
       }
       return out;
     },
-    confirmedGPAof(courses) {
+    // ELAを1学期分のGPAに算入するときの取り分。
+    // ELAの最終成績は全学期の平均・単位は通年で一括だが、それをそのまま1学期のGPAに入れると
+    // 他の学期の成績がその学期のGPAに混ざってしまう（春がBだと秋が全部Aでも4.0にならない）。
+    // 学期ごとのGPAでは、その学期の成績と、通年単位をその学期ぶんに割ったものを使う。
+    elaTermShare(eg, term) {
+      const t = (eg.terms || []).find(x => x.term === term);
+      if (!t) return null;
+      const nTerms = (eg.regTerms && eg.regTerms.length) || (eg.terms || []).length || 1;
+      const fin = this.plainScoreToGrade(t.score);
+      if (!fin) return null;
+      return { gpa: fin.gpa, credits: (eg.credits || 0) / nTerms, confirmed: !!t.confirmed };
+    },
+    // term を渡すとその学期だけのGPA（ELAはその学期ぶんに按分）。省略すると通算。
+    confirmedGPAof(courses, term) {
       let tp = 0, tc = 0, n = 0;
       const elaIn = {};
       for (const c of (courses || [])) {
@@ -4256,16 +4309,25 @@ createApp({
         const cr = this.courseCredits(c);
         tp += gp * cr; tc += cr; n++;
       }
-      // ELAは全学期の成績が確定して初めて最終成績が決まる
       for (const eg of this.elaGroups()) {
-        if (!elaIn[eg.key] || !eg.allConfirmed || eg.gpa === null || !(eg.credits > 0)) continue;
-        tp += eg.gpa * eg.credits; tc += eg.credits; n++;
+        if (!elaIn[eg.key]) continue;
+        if (term) {
+          // その学期のELAの成績が確定していれば、その学期ぶんだけ算入
+          const sh = this.elaTermShare(eg, term);
+          if (!sh || !sh.confirmed || !(sh.credits > 0)) continue;
+          tp += sh.gpa * sh.credits; tc += sh.credits; n++;
+        } else {
+          // 通算：ELAは全学期の成績が確定して初めて最終成績が決まる
+          if (!eg.allConfirmed || eg.gpa === null || !(eg.credits > 0)) continue;
+          tp += eg.gpa * eg.credits; tc += eg.credits; n++;
+        }
       }
       return (n > 0 && tc > 0) ? (tp / tc).toFixed(2) : null;
     },
     // 単位加重GPA = Σ(GP × 単位数) ÷ Σ(単位数)。確定成績があればそれを優先。
     // ELAは科目グループごとに1件だけ数える（単位は通算で1回、成績は現在までの学期の平均から予測）。
-    weightedGPA(courses, scoreFn) {
+    // term を渡すとその学期だけのGPA（ELAはその学期の成績・その学期ぶんの単位で算入）。
+    weightedGPA(courses, scoreFn, term) {
       let tp = 0, tc = 0, n = 0;
       const elaIn = {};
       for (const c of courses) {
@@ -4281,8 +4343,15 @@ createApp({
         tp += gpa * cr; tc += cr; n++;
       }
       for (const eg of this.elaGroups()) {
-        if (!elaIn[eg.key] || eg.gpa === null || !(eg.credits > 0)) continue;
-        tp += eg.gpa * eg.credits; tc += eg.credits; n++;
+        if (!elaIn[eg.key]) continue;
+        if (term) {
+          const sh = this.elaTermShare(eg, term);
+          if (!sh || !(sh.credits > 0)) continue;
+          tp += sh.gpa * sh.credits; tc += sh.credits; n++;
+        } else {
+          if (eg.gpa === null || !(eg.credits > 0)) continue;
+          tp += eg.gpa * eg.credits; tc += eg.credits; n++;
+        }
       }
       return (n > 0 && tc > 0) ? tp / tc : null;
     },
@@ -4346,7 +4415,7 @@ createApp({
     },
     termPredictedGPA(term, year) {
       const y = year === undefined ? this.currentYear : year;
-      return this.weightedGPA(this.courses.filter(c => c.term === term && c.year === y), c => this.predictedScore(c));
+      return this.weightedGPA(this.courses.filter(c => c.term === term && c.year === y), c => this.predictedScore(c), term);
     },
 
     neededFor(course, targetGrade) {
